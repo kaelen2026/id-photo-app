@@ -4,8 +4,10 @@ import { detectFace, type FaceGeometry } from './lib/face'
 import { compose, canvasToBlob, downloadBlob } from './lib/compose'
 import { composeSheet, type SheetLayout } from './lib/sheet'
 import { SPECS, BG_COLORS, getSpec, DEFAULT_SPEC, type BgColor } from './lib/specs'
+import Landing from './Landing'
 
 type Stage = 'idle' | 'processing' | 'ready' | 'sheet' | 'error'
+type View = 'home' | 'tool'
 
 // 证件照定位角标:四角红色 tick,把图像框成"待签发"的样子
 function CornerFrame({ children }: { children: React.ReactNode }) {
@@ -22,6 +24,7 @@ function CornerFrame({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
+  const [view, setView] = useState<View>('home')
   const [stage, setStage] = useState<Stage>('idle')
   const [progress, setProgress] = useState<LoadProgress>({ percent: 0, status: '' })
   const [error, setError] = useState('')
@@ -144,13 +147,20 @@ export default function App() {
   const btnOutline = `${btnBase} border border-ink/30 text-ink hover:bg-ink/5`
   const btnGhost = `${btnBase} text-ink-soft hover:bg-ink/5`
 
+  if (view === 'home') return <Landing onStart={() => setView('tool')} />
+
   return (
     <>
       <div className="flex min-h-full flex-col bg-paper text-ink print:hidden">
         <header className="border-b border-line">
           <div className="mx-auto flex max-w-3xl items-center justify-between px-5 py-4">
             <div className="flex items-baseline gap-2.5">
-              <span className="font-serif text-xl tracking-wide text-ink">证件照</span>
+              <button
+                onClick={() => setView('home')}
+                className="font-serif text-xl tracking-wide text-ink transition hover:text-seal"
+              >
+                证件照
+              </button>
               <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-ink-faint">
                 ID Photo
               </span>
