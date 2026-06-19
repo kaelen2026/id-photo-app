@@ -1,35 +1,41 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { removeBackground, type LoadProgress } from './lib/matting'
-import { composeToCanvas, canvasToBlob, downloadBlob } from './lib/compose'
-import { DEFAULT_SPEC, BG_COLORS, type BgColor } from './lib/specs'
+import { detectFace, type FaceGeometry } from './lib/face'
+import { compose, canvasToBlob, downloadBlob } from './lib/compose'
+import { SPECS, BG_COLORS, getSpec, DEFAULT_SPEC, type BgColor } from './lib/specs'
 
 type Stage = 'idle' | 'processing' | 'ready' | 'error'
-
-const BG_ORDER: BgColor[] = ['white', 'blue', 'red']
 
 export default function App() {
   const [stage, setStage] = useState<Stage>('idle')
   const [progress, setProgress] = useState<LoadProgress>({ percent: 0, status: '' })
-  const [error, setError] = useState<string>('')
+  const [error, setError] = useState('')
+  const [specId, setSpecId] = useState(DEFAULT_SPEC.id)
   const [bg, setBg] = useState<BgColor>('white')
+  const [faceDetected, setFaceDetected] = useState(false)
   const cutoutRef = useRef<ImageData | null>(null)
+  const faceRef = useRef<FaceGeometry | null>(null)
   const previewRef = useRef<HTMLCanvasElement | null>(null)
 
-  const spec = DEFAULT_SPEC
+  const spec = getSpec(specId)
 
-  // 根据当前 cutout + 底色重绘预览
+  // 切换规格时,把底色钳到该规格允许的范围
+  useEffect(() => {
+    if (!spec.bgColors.includes(bg)) setBg(spec.bgColors[0])
+  }, [spec, bg])
+
   const redraw = useCallback(async () => {
     if (!cutoutRef.current || !previewRef.current) return
-    const canvas = await composeToCanvas(cutoutRef.current, spec, bg)
+    const canvas = await compose(cutoutRef.current, spec, bg, faceRef.current)
     const target = previewRef.current
     target.width = canvas.width
     target.height = canvas.height
     target.getContext('2d')!.drawImage(canvas, 0, 0)
-  }, [bg, spec])
+  }, [spec, bg])
 
   useEffect(() => {
     if (stage === 'ready') void redraw()
-  }, [stage, bg, redraw])
+  }, [stage, redraw])
 
   const handleFile = useCallback(async (file: File) => {
     if (!file.type.startsWith('image/')) {
@@ -44,6 +50,18 @@ export default function App() {
     try {
       const cutout = await removeBackground(url, setProgress)
       cutoutRef.current = cutout
+
+      setProgress({ percent: 100, status: '正在识别人脸' })
+      let face: FaceGeometry | null = null
+      try {
+        const bitmap = await createImageBitmap(file)
+        face = await detectFace(bitmap, cutout.width, cutout.height)
+        bitmap.close()
+      } catch {
+        face = null // 人脸识别失败不阻断流程,退回默认排版
+      }
+      faceRef.current = face
+      setFaceDetected(!!face)
       setStage('ready')
     } catch (e) {
       setError(e instanceof Error ? e.message : '处理失败,请换一张图片重试')
@@ -57,21 +75,19 @@ export default function App() {
     const file = e.target.files?.[0]
     if (file) void handleFile(file)
   }
-
   const onDrop = (e: React.DragEvent) => {
     e.preventDefault()
     const file = e.dataTransfer.files?.[0]
     if (file) void handleFile(file)
   }
-
   const onExport = async () => {
     if (!previewRef.current) return
     const blob = await canvasToBlob(previewRef.current)
     downloadBlob(blob, `证件照_${spec.name}_${spec.pxWidth}x${spec.pxHeight}.png`)
   }
-
   const reset = () => {
     cutoutRef.current = null
+    faceRef.current = null
     setStage('idle')
     setError('')
   }
@@ -97,7 +113,7 @@ export default function App() {
             <span className="text-4xl">📷</span>
             <span className="font-medium">点击或拖入一张照片</span>
             <span className="text-sm text-slate-500">
-              自动抠图 · 换底色 · 导出{spec.name}（{spec.pxWidth}×{spec.pxHeight}px @ {spec.dpi}dpi）
+              自动抠图 · 人脸居中 · 多规格导出
             </span>
             <input type="file" accept="image/*" className="hidden" onChange={onInputChange} />
           </label>
@@ -124,26 +140,53 @@ export default function App() {
         )}
 
         {stage === 'ready' && (
-          <div className="flex flex-col items-center gap-6">
+          <div className="flex flex-col items-center gap-5">
             <canvas
               ref={previewRef}
               className="rounded-lg shadow-md ring-1 ring-slate-200"
               style={{ maxHeight: 420, width: 'auto' }}
             />
-            <div className="flex items-center gap-3">
-              <span className="text-sm text-slate-500">底色</span>
-              {BG_ORDER.map((c) => (
-                <button
-                  key={c}
-                  onClick={() => setBg(c)}
-                  aria-label={BG_COLORS[c].label}
-                  className={`h-8 w-8 rounded-full ring-2 transition ${
-                    bg === c ? 'ring-emerald-500 ring-offset-2' : 'ring-slate-200'
-                  }`}
-                  style={{ backgroundColor: BG_COLORS[c].css }}
-                />
-              ))}
+
+            <span
+              className={`rounded-full px-3 py-1 text-xs font-medium ${
+                faceDetected ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
+              }`}
+            >
+              {faceDetected ? '✓ 已按人脸自动居中排版' : '未检测到清晰人脸 · 使用默认排版'}
+            </span>
+
+            <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-3">
+              <label className="flex items-center gap-2 text-sm text-slate-500">
+                规格
+                <select
+                  value={specId}
+                  onChange={(e) => setSpecId(e.target.value)}
+                  className="rounded-md border border-slate-300 px-2 py-1 text-sm text-slate-700"
+                >
+                  {SPECS.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}（{s.pxWidth}×{s.pxHeight}）
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <div className="flex items-center gap-2">
+                <span className="text-sm text-slate-500">底色</span>
+                {spec.bgColors.map((c) => (
+                  <button
+                    key={c}
+                    onClick={() => setBg(c)}
+                    aria-label={BG_COLORS[c].label}
+                    className={`h-8 w-8 rounded-full ring-2 transition ${
+                      bg === c ? 'ring-emerald-500 ring-offset-2' : 'ring-slate-200'
+                    }`}
+                    style={{ backgroundColor: BG_COLORS[c].css }}
+                  />
+                ))}
+              </div>
             </div>
+
             <div className="flex gap-3">
               <button
                 onClick={onExport}

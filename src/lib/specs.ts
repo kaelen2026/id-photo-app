@@ -1,6 +1,10 @@
 // 证件照规格库(China)。数据驱动:加规格只改这里。
-// 注意:px 为 300dpi 下的通用实践值;headHeightRatio 为头高占成品高度比例,
-// 留待 L2 接入人脸定位时逐条核对官方来源(见 PLAN.md Unknowns)。
+//
+// ⚠️ headHeightRatio(头顶→下巴 占成品高度的比例)为近似值,需逐条核对官方来源:
+//   - 出入境证件(护照/签证)依《出入境证件相片照相指引》:头部长度 28–33mm / 48mm ≈ 0.58–0.69,取中 ~0.65
+//   - 一寸/二寸/小一寸 无强制国标,照相馆常规约 0.70
+//   - 居民身份证 以官方像素规格 358×441 为准,头部比例按常规 ~0.70
+// 正式发布前请用 sourceUrl 替换为权威来源并校准比例。
 
 export type BgColor = 'white' | 'blue' | 'red'
 
@@ -13,8 +17,8 @@ export interface PhotoSpec {
   pxWidth: number
   pxHeight: number
   bgColors: BgColor[]
-  /** 头高占成品高度比例,L2 用于自动裁切;L1 暂不使用 */
-  headHeightRatio?: number
+  /** 头顶→下巴 占成品高度的比例(近似,见文件头注释) */
+  headHeightRatio: number
   sourceUrl?: string
 }
 
@@ -24,7 +28,6 @@ export const BG_COLORS: Record<BgColor, { label: string; css: string }> = {
   red: { label: '红底', css: '#ff0000' },
 }
 
-// L1 只暴露一寸;L2 再开放下面注释掉的其余规格。
 export const SPECS: PhotoSpec[] = [
   {
     id: 'cn-1in',
@@ -36,13 +39,67 @@ export const SPECS: PhotoSpec[] = [
     pxHeight: 413,
     bgColors: ['white', 'blue', 'red'],
     headHeightRatio: 0.7,
-    sourceUrl: 'https://www.gov.cn/', // L2 替换为具体官方来源
   },
-  // L2 开放:
-  // { id: 'cn-2in', name: '二寸', widthMm: 35, heightMm: 49, dpi: 300, pxWidth: 413, pxHeight: 579, bgColors: ['white','blue','red'] },
-  // { id: 'cn-small-1in', name: '小一寸', widthMm: 22, heightMm: 32, dpi: 300, pxWidth: 260, pxHeight: 378, bgColors: ['white'] },
-  // { id: 'cn-id', name: '居民身份证', widthMm: 26, heightMm: 32, dpi: 300, pxWidth: 358, pxHeight: 441, bgColors: ['white'] },
-  // { id: 'cn-passport', name: '护照', widthMm: 33, heightMm: 48, dpi: 300, pxWidth: 390, pxHeight: 567, bgColors: ['white'] },
+  {
+    id: 'cn-2in',
+    name: '二寸',
+    widthMm: 35,
+    heightMm: 49,
+    dpi: 300,
+    pxWidth: 413,
+    pxHeight: 579,
+    bgColors: ['white', 'blue', 'red'],
+    headHeightRatio: 0.7,
+  },
+  {
+    id: 'cn-small-1in',
+    name: '小一寸',
+    widthMm: 22,
+    heightMm: 32,
+    dpi: 300,
+    pxWidth: 260,
+    pxHeight: 378,
+    bgColors: ['white', 'blue'],
+    headHeightRatio: 0.7,
+  },
+  {
+    id: 'cn-id',
+    name: '居民身份证',
+    widthMm: 26,
+    heightMm: 32,
+    dpi: 350, // 官方以像素 358×441 为准
+    pxWidth: 358,
+    pxHeight: 441,
+    bgColors: ['white'],
+    headHeightRatio: 0.7,
+  },
+  {
+    id: 'cn-passport',
+    name: '护照',
+    widthMm: 33,
+    heightMm: 48,
+    dpi: 300,
+    pxWidth: 390,
+    pxHeight: 567,
+    bgColors: ['white'],
+    headHeightRatio: 0.65,
+    sourceUrl: 'https://www.nia.gov.cn/', // 国家移民管理局,正式发布前核对
+  },
+  {
+    id: 'cn-visa',
+    name: '签证(常用)',
+    widthMm: 33,
+    heightMm: 48,
+    dpi: 300,
+    pxWidth: 390,
+    pxHeight: 567,
+    bgColors: ['white'],
+    headHeightRatio: 0.65,
+  },
 ]
 
 export const DEFAULT_SPEC = SPECS[0]
+
+export function getSpec(id: string): PhotoSpec {
+  return SPECS.find((s) => s.id === id) ?? DEFAULT_SPEC
+}

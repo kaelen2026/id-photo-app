@@ -2,14 +2,15 @@
 
 中国证件照生成器,**全程在浏览器本地处理,照片不上传任何服务器**。上传随手拍 → AI 抠图 → 换标准底色 → 导出精确尺寸的证件照。
 
-> 当前为 **L1**(端到端闭环):上传 → 抠图 → 换白/蓝/红底 → 导出一寸（295×413px @ 300dpi）。
-> 规划中的 L2(人脸自动居中+多规格)、L3(相纸排版打印)见 [`PLAN.md`](./PLAN.md)。
+> 当前为 **L2**:上传 → 抠图 → 人脸自动居中(按规格控制头高占比)→ 选规格(一寸/二寸/小一寸/身份证/护照/签证)→ 换底色 → 精确像素导出。无清晰人脸时退回默认排版。
+> 规划中的 L3(相纸排版打印)见 [`PLAN.md`](./PLAN.md)。
 
 ## 技术
 
 - **Vite + React + TS + Tailwind** — 纯静态 SPA
 - **[RMBG-1.4](https://huggingface.co/briaai/RMBG-1.4) via [transformers.js](https://github.com/huggingface/transformers.js)** — 浏览器端抠图,WebGPU 优先、WASM 兜底
-- 模型权重首次从 HF CDN 拉取后由浏览器缓存,二次访问秒开
+- **[MediaPipe FaceLandmarker](https://ai.google.dev/edge/mediapipe)** — 浏览器端人脸定位,按规格自动居中、控制头高占比
+- 模型权重首次从各 CDN 拉取后由浏览器缓存,二次访问秒开
 
 ## 本地运行
 

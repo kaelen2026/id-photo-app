@@ -1,47 +1,76 @@
-// 把抠好的前景合成到纯色底,并按规格输出精确像素尺寸。
+// 把抠好的前景合成到纯色底,按规格输出精确像素尺寸。
+// 有人脸几何时按头高占比缩放+居中;没有时退回 L1 的等比贴底排版。
 import type { PhotoSpec, BgColor } from './specs'
 import { BG_COLORS } from './specs'
+import type { FaceGeometry } from './face'
 
-/** 抠图结果(ImageData)→ 可绘制的 ImageBitmap */
+// 头顶距上边的留白占成品高度比例(经验值,QA 后可调)
+const TOP_MARGIN_RATIO = 0.1
+
 async function toBitmap(cutout: ImageData): Promise<ImageBitmap> {
   return createImageBitmap(cutout)
 }
 
-/**
- * 合成到指定规格的画布。L1 策略:把前景按"contain"等比放进规格框、底部对齐、
- * 顶部留白,先把闭环跑通;精确的头高占比裁切留到 L2(接入人脸定位后)。
- */
-export async function composeToCanvas(
-  cutout: ImageData,
-  spec: PhotoSpec,
-  bg: BgColor,
-): Promise<HTMLCanvasElement> {
+function newCanvas(spec: PhotoSpec, bg: BgColor) {
   const canvas = document.createElement('canvas')
   canvas.width = spec.pxWidth
   canvas.height = spec.pxHeight
   const ctx = canvas.getContext('2d')!
-
-  // 1) 铺底色
   ctx.fillStyle = BG_COLORS[bg].css
   ctx.fillRect(0, 0, canvas.width, canvas.height)
-
-  // 2) 等比缩放前景,留 4% 上边距,底部贴合
-  const bitmap = await toBitmap(cutout)
-  const margin = Math.round(canvas.height * 0.04)
-  const maxW = canvas.width
-  const maxH = canvas.height - margin
-  const scale = Math.min(maxW / bitmap.width, maxH / bitmap.height)
-  const drawW = bitmap.width * scale
-  const drawH = bitmap.height * scale
-  const dx = (canvas.width - drawW) / 2
-  const dy = canvas.height - drawH // 底部对齐
   ctx.imageSmoothingQuality = 'high'
-  ctx.drawImage(bitmap, dx, dy, drawW, drawH)
+  return { canvas, ctx }
+}
 
+/**
+ * 人脸感知排版:把 crown→chin 缩放到 spec.headHeightRatio×高度,
+ * 人脸水平居中,头顶距上边 TOP_MARGIN_RATIO×高度。
+ */
+export async function composeFaceAware(
+  cutout: ImageData,
+  face: FaceGeometry,
+  spec: PhotoSpec,
+  bg: BgColor,
+): Promise<HTMLCanvasElement> {
+  const { canvas, ctx } = newCanvas(spec, bg)
+  const bitmap = await toBitmap(cutout)
+
+  const desiredHeadPx = spec.headHeightRatio * canvas.height
+  const scale = desiredHeadPx / face.headHeightPx
+  const topMargin = canvas.height * TOP_MARGIN_RATIO
+
+  // 让(centerX, crownY)落到输出的(宽/2, topMargin)
+  const dx = canvas.width / 2 - face.centerX * scale
+  const dy = topMargin - face.crownY * scale
+  ctx.drawImage(bitmap, dx, dy, bitmap.width * scale, bitmap.height * scale)
   return canvas
 }
 
-/** 导出 PNG blob(像素尺寸即 canvas 尺寸,等于规格的 px@dpi) */
+/** L1 兜底排版:等比 contain、底部对齐、顶部留白(无人脸时用)。 */
+export async function composeContain(
+  cutout: ImageData,
+  spec: PhotoSpec,
+  bg: BgColor,
+): Promise<HTMLCanvasElement> {
+  const { canvas, ctx } = newCanvas(spec, bg)
+  const bitmap = await toBitmap(cutout)
+  const margin = Math.round(canvas.height * 0.04)
+  const scale = Math.min(canvas.width / bitmap.width, (canvas.height - margin) / bitmap.height)
+  const drawW = bitmap.width * scale
+  const drawH = bitmap.height * scale
+  ctx.drawImage(bitmap, (canvas.width - drawW) / 2, canvas.height - drawH, drawW, drawH)
+  return canvas
+}
+
+export function compose(
+  cutout: ImageData,
+  spec: PhotoSpec,
+  bg: BgColor,
+  face: FaceGeometry | null,
+): Promise<HTMLCanvasElement> {
+  return face ? composeFaceAware(cutout, face, spec, bg) : composeContain(cutout, spec, bg)
+}
+
 export function canvasToBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   return new Promise((resolve, reject) => {
     canvas.toBlob(
