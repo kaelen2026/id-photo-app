@@ -71,16 +71,18 @@ export default function App() {
     const url = URL.createObjectURL(file)
     originalUrlRef.current = url
     setOriginalUrl(url)
+    let bitmap: ImageBitmap | null = null
     try {
-      const cutout = await removeBackground(url, setProgress)
+      // 单次解码并显式套用 EXIF 朝向;抠图与人脸检测共用这张正向位图,
+      // 避免两条解码路径朝向不一致导致旋转照片被裁歪
+      bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
+      const cutout = await removeBackground(bitmap, setProgress)
       cutoutRef.current = cutout
 
       setProgress({ percent: 100, status: '正在识别人脸' })
       let face: FaceGeometry | null = null
       try {
-        const bitmap = await createImageBitmap(file)
-        face = await detectFace(bitmap, cutout.width, cutout.height)
-        bitmap.close()
+        face = await detectFace(bitmap, bitmap.width, bitmap.height)
       } catch {
         face = null // 人脸识别失败不阻断流程,退回默认排版
       }
@@ -90,6 +92,8 @@ export default function App() {
     } catch (e) {
       setError(e instanceof Error ? e.message : '处理失败,请换一张图片重试')
       setStage('error')
+    } finally {
+      bitmap?.close()
     }
   }, [])
 

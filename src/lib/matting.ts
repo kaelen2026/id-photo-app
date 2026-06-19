@@ -116,19 +116,30 @@ export async function loadMatter(cb?: ProgressCb) {
   return modelPromise
 }
 
+/** 从已解码的位图构建 RawImage(RGBA),朝向由调用方确定,避免二次解码导致 EXIF 朝向漂移 */
+function rawImageFromBitmap(bitmap: ImageBitmap): RawImage {
+  const canvas = document.createElement('canvas')
+  canvas.width = bitmap.width
+  canvas.height = bitmap.height
+  const ctx = canvas.getContext('2d')!
+  ctx.drawImage(bitmap, 0, 0)
+  const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height)
+  return new RawImage(new Uint8ClampedArray(data), width, height, 4)
+}
+
 /**
- * 对一张图抠图,返回带透明通道的前景(原尺寸)。
- * @param src 图片来源(File / blob URL / data URL)
+ * 对一张已解码、朝向正确的位图抠图,返回带透明通道的前景(原尺寸)。
+ * 入参用 ImageBitmap 而非 URL:让抠图与人脸检测共用同一张位图,杜绝两条解码路径 EXIF 朝向不一致。
  * @returns ImageData(原始宽高,背景已透明)
  */
 export async function removeBackground(
-  src: string,
+  source: ImageBitmap,
   cb?: ProgressCb,
 ): Promise<ImageData> {
   const { model, processor } = await loadMatter(cb)
   cb?.({ percent: 100, status: '正在抠图' })
 
-  const image = await RawImage.fromURL(src)
+  const image = rawImageFromBitmap(source)
   const { pixel_values } = await processor(image)
   const output = await model({ input: pixel_values })
 
