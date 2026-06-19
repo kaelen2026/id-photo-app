@@ -1,16 +1,42 @@
-# 证件照工具 · 浏览器本地抠图
+# 证件照工具
 
-中国证件照生成器,**全程在浏览器本地处理,照片不上传任何服务器**。上传随手拍 → AI 抠图 → 换标准底色 → 导出精确尺寸的证件照。
+在浏览器里把随手拍变成合规证件照:自动抠图、按规格把人脸居中、换标准底色、导出精确像素,还能排到 6 寸相纸直接冲印。**整个过程都在你的浏览器本地完成,照片不会上传到任何服务器。**
 
-> 功能完整(L1–L3):上传 → 抠图 → 人脸自动居中(按规格控制头高占比)→ 选规格(一寸/二寸/小一寸/身份证/护照/签证)→ 换底色 → 精确像素导出 → 6 寸相纸排版打印。无清晰人脸时退回默认排版。
-> 分期与设计见 [`PLAN.md`](./PLAN.md)。
+🔗 在线使用:**https://kaelen2026.github.io/id-photo-app/**
 
-## 技术
+![上传随手拍,自动抠图换底、按规格居中,导出标准证件照](docs/screenshot-ready.png)
 
-- **Vite + React + TS + Tailwind** — 纯静态 SPA
-- **[RMBG-1.4](https://huggingface.co/briaai/RMBG-1.4) via [transformers.js](https://github.com/huggingface/transformers.js)** — 浏览器端抠图,WebGPU 优先、WASM 兜底
-- **[MediaPipe FaceLandmarker](https://ai.google.dev/edge/mediapipe)** — 浏览器端人脸定位,按规格自动居中、控制头高占比
-- 模型权重首次从各 CDN 拉取后由浏览器缓存,二次访问秒开
+## 为什么是它
+
+市面上的在线证件照工具大多要把你的照片传到它们的服务器去处理。这个工具不一样:抠图模型和人脸检测都跑在你自己的浏览器里(WebGPU 加速,不支持时退回 WASM),照片从头到尾留在本地。代价是首次使用要下载一次 AI 模型(之后浏览器缓存、秒开),换来的是零服务器成本和真正的隐私。
+
+## 功能
+
+- **本地抠图** — 上传照片,自动去除背景
+- **人脸自动居中** — 检测人脸,按所选规格控制头高占比和留白;认不出清晰人脸时退回默认排版
+- **多规格** — 一寸、二寸、小一寸、居民身份证、护照、签证,导出精确到像素和 DPI
+- **标准底色** — 白 / 蓝 / 红,按规格自动限定可选项
+- **原图对照** — 处理前后并排,所见即所得
+- **相纸排版** — 一键平铺到 6 寸相纸,正好一页、按真实尺寸打印或导出
+
+![一键排版到 6 寸相纸,正好一页](docs/screenshot-sheet.png)
+
+## 工作原理
+
+```
+上传  →  RMBG-1.4 抠图        →  MediaPipe 人脸定位  →  Canvas 合成 + 导出  →  6 寸相纸排版
+        (transformers.js,        (FaceLandmarker,       (换底色、按规格         (自动选朝向、
+         WebGPU → WASM 兜底)       468 关键点)             精确像素导出)           细裁切线、单页打印)
+```
+
+- 图片只解码一次并显式套用 EXIF 朝向,抠图与人脸检测共用同一张正向位图,旋转的手机照片也不会裁歪。
+- 模型权重首次从各 CDN 拉取后由浏览器缓存,二次访问无需重新下载。
+
+## 技术栈
+
+- **Vite + React + TypeScript + Tailwind** — 纯静态单页应用
+- **[RMBG-1.4](https://huggingface.co/briaai/RMBG-1.4) via [transformers.js](https://github.com/huggingface/transformers.js)** — 浏览器端抠图(WebGPU 用 fp16,WASM 用 q8 以压缩首屏下载)
+- **[MediaPipe FaceLandmarker](https://ai.google.dev/edge/mediapipe)** — 浏览器端人脸定位
 
 ## 本地运行
 
@@ -21,15 +47,13 @@ npm run build    # 产物在 dist/
 npm run preview  # 预览生产构建
 ```
 
-> 抠图依赖 **WebGPU**(Chrome/Edge 113+ 默认开启)以获得最佳速度;不支持时自动退回 WASM(较慢但可用)。首次会下载模型,请留意进度条。
+抠图依赖 WebGPU(Chrome / Edge 113+ 默认开启)以获得最佳速度,不支持时自动退回 WASM。首次使用会下载模型,留意进度条。
 
 ## 部署
 
-推送到 `main` 触发 `.github/workflows/deploy.yml` 自动构建并发布到 GitHub Pages。
-仓库 Settings → Pages → Source 选 **GitHub Actions** 即可。
-`vite.config.ts` 的 `base` 已设为 `/id-photo-app/`(项目页路径)。
+推送到 `main` 即触发 `.github/workflows/deploy.yml`,自动构建并发布到 GitHub Pages(仓库 Settings → Pages → Source 选 GitHub Actions)。`vite.config.ts` 的 `base` 已设为 `/id-photo-app/`(项目页路径)。
 
-## 说明
+## 说明与限制
 
-- 许可:RMBG-1.4 为**非商用**模型,本项目仅用于学习/作品集。
-- 证件照规格仅供参考,正式使用前请核对官方要求。
+- 各规格的尺寸为通用实践值,头高占比为近似值,正式使用前请核对官方要求。
+- RMBG-1.4 为**非商用**许可,本项目仅用于学习与作品集。
