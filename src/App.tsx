@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { removeBackground, type LoadProgress } from './lib/matting'
 import { detectFace, type FaceGeometry } from './lib/face'
 import { compose, canvasToBlob, downloadBlob } from './lib/compose'
+import { composeSheet, type SheetLayout } from './lib/sheet'
 import { SPECS, BG_COLORS, getSpec, DEFAULT_SPEC, type BgColor } from './lib/specs'
 
-type Stage = 'idle' | 'processing' | 'ready' | 'error'
+type Stage = 'idle' | 'processing' | 'ready' | 'sheet' | 'error'
 
 export default function App() {
   const [stage, setStage] = useState<Stage>('idle')
@@ -13,9 +14,12 @@ export default function App() {
   const [specId, setSpecId] = useState(DEFAULT_SPEC.id)
   const [bg, setBg] = useState<BgColor>('white')
   const [faceDetected, setFaceDetected] = useState(false)
+  const [sheetUrl, setSheetUrl] = useState('')
+  const [sheetLayout, setSheetLayout] = useState<SheetLayout | null>(null)
   const cutoutRef = useRef<ImageData | null>(null)
   const faceRef = useRef<FaceGeometry | null>(null)
   const previewRef = useRef<HTMLCanvasElement | null>(null)
+  const sheetCanvasRef = useRef<HTMLCanvasElement | null>(null)
 
   const spec = getSpec(specId)
 
@@ -85,15 +89,31 @@ export default function App() {
     const blob = await canvasToBlob(previewRef.current)
     downloadBlob(blob, `证件照_${spec.name}_${spec.pxWidth}x${spec.pxHeight}.png`)
   }
+  const openSheet = () => {
+    if (!previewRef.current) return
+    const { canvas, layout } = composeSheet(previewRef.current)
+    sheetCanvasRef.current = canvas
+    setSheetLayout(layout)
+    setSheetUrl(canvas.toDataURL('image/png'))
+    setStage('sheet')
+  }
+  const onDownloadSheet = async () => {
+    if (!sheetCanvasRef.current) return
+    const blob = await canvasToBlob(sheetCanvasRef.current)
+    downloadBlob(blob, `相纸排版_${spec.name}_6寸.png`)
+  }
   const reset = () => {
     cutoutRef.current = null
     faceRef.current = null
+    sheetCanvasRef.current = null
+    setSheetUrl('')
     setStage('idle')
     setError('')
   }
 
   return (
-    <div className="min-h-full bg-slate-50 text-slate-800">
+    <>
+    <div className="min-h-full bg-slate-50 text-slate-800 print:hidden">
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-3xl items-center justify-between px-5 py-4">
           <h1 className="text-lg font-semibold">证件照工具</h1>
@@ -195,12 +215,56 @@ export default function App() {
                 导出 {spec.name}（{spec.pxWidth}×{spec.pxHeight}）
               </button>
               <button
+                onClick={openSheet}
+                className="rounded-lg border border-emerald-600 px-5 py-2.5 font-medium text-emerald-700 transition hover:bg-emerald-50"
+              >
+                排版打印（6 寸相纸）
+              </button>
+              <button
                 onClick={reset}
                 className="rounded-lg border border-slate-300 px-5 py-2.5 font-medium text-slate-600 transition hover:bg-slate-100"
               >
                 换一张
               </button>
             </div>
+          </div>
+        )}
+
+        {stage === 'sheet' && (
+          <div className="flex flex-col items-center gap-5">
+            <img
+              src={sheetUrl}
+              alt="相纸排版预览"
+              className="max-h-[420px] w-auto rounded-lg shadow-md ring-1 ring-slate-200"
+            />
+            {sheetLayout && (
+              <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700">
+                6 寸相纸 · {sheetLayout.cols}×{sheetLayout.rows} · 共 {sheetLayout.count} 张（{spec.name}）
+              </span>
+            )}
+            <div className="flex gap-3">
+              <button
+                onClick={() => window.print()}
+                className="rounded-lg bg-emerald-600 px-5 py-2.5 font-medium text-white transition hover:bg-emerald-700"
+              >
+                打印
+              </button>
+              <button
+                onClick={onDownloadSheet}
+                className="rounded-lg border border-emerald-600 px-5 py-2.5 font-medium text-emerald-700 transition hover:bg-emerald-50"
+              >
+                下载排版图
+              </button>
+              <button
+                onClick={() => setStage('ready')}
+                className="rounded-lg border border-slate-300 px-5 py-2.5 font-medium text-slate-600 transition hover:bg-slate-100"
+              >
+                返回
+              </button>
+            </div>
+            <p className="max-w-sm text-center text-xs text-slate-400">
+              打印时请在打印对话框选择 6 寸（6×4 英寸）相纸、边距设为「无」,以保证尺寸准确。
+            </p>
           </div>
         )}
 
@@ -221,5 +285,13 @@ export default function App() {
         </p>
       </main>
     </div>
+
+    {/* 打印专用:仅在相纸视图下渲染,避免其它阶段误触 Cmd+P 打出旧排版图 */}
+    {stage === 'sheet' && sheetUrl && (
+      <div className="hidden print:block">
+        <img src={sheetUrl} alt="相纸排版" className="w-full" />
+      </div>
+    )}
+    </>
   )
 }

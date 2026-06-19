@@ -20,3 +20,14 @@ body {
     'Microsoft YaHei',
     sans-serif;
 }
+
+/* 打印时去掉页边距,让相纸排版图占满纸张(打印框可见区由 print:block 控制) */
+@media print {
+  @page {
+    margin: 0;
+  }
+  html,
+  body {
+    height: auto;
+  }
+}
