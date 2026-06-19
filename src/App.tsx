@@ -335,7 +335,7 @@ export default function App() {
                 </button>
               </div>
               <p className="max-w-sm text-center text-xs leading-relaxed text-ink-faint">
-                打印时请在打印对话框选择 6 寸（6×4 英寸）相纸、边距设为「无」,以保证尺寸准确。
+                已按 6 寸（6×4 英寸）相纸排版。打印时选 6 寸相纸、缩放保持 100%（不要「适应页面」),即可按实际尺寸冲印。
               </p>
             </div>
           )}
@@ -355,10 +355,19 @@ export default function App() {
         </main>
       </div>
 
-      {/* 打印专用:仅在相纸视图下渲染,避免其它阶段误触 Cmd+P 打出旧排版图 */}
-      {stage === 'sheet' && sheetUrl && (
+      {/* 打印专用:仅在相纸视图下渲染,避免其它阶段误触 Cmd+P 打出旧排版图。
+          @page 尺寸按相纸朝向锁成 6×4in,让排版图正好占满一页、不溢出到第二页,
+          且按真实证件尺寸打印。 */}
+      {stage === 'sheet' && sheetUrl && sheetLayout && (
         <div className="hidden print:block">
-          <img src={sheetUrl} alt="相纸排版" className="w-full" />
+          <style>{`@page{size:${
+            sheetLayout.sheetW > sheetLayout.sheetH ? '6in 4in' : '4in 6in'
+          };margin:0}`}</style>
+          <img
+            src={sheetUrl}
+            alt="相纸排版"
+            style={{ display: 'block', width: '100%', height: 'auto', breakInside: 'avoid' }}
+          />
         </div>
       )}
     </>
